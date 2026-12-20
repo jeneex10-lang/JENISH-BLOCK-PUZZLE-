@@ -34,14 +34,47 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Accept Android SDK licenses & install required compileSdk
+      - name: Configure Android SDK, licenses & required compileSdk
         shell: bash
         run: |
           set -euo pipefail
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          mkdir -p "$SDK_ROOT"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+
+          # Locate preinstalled sdkmanager (avoiding deprecated 'tools' package & setup-android@v3 failures)
+          SDKMANAGER=""
+          for candidate in \
+            "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+            "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager; do
+            if [ -x "$candidate" ]; then
+              SDKMANAGER="$candidate"
+              break
+            fi
+          done
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found; downloading Android command-line tools..."
+            TMP_ZIP="$(mktemp --suffix=.zip)"
+            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip" -o "$TMP_ZIP"
+            mkdir -p "$SDK_ROOT/cmdline-tools/tmp"
+            unzip -q "$TMP_ZIP" -d "$SDK_ROOT/cmdline-tools/tmp"
+            rm -rf "$SDK_ROOT/cmdline-tools/latest"
+            mv "$SDK_ROOT/cmdline-tools/tmp/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+            rm -rf "$SDK_ROOT/cmdline-tools/tmp" "$TMP_ZIP"
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          echo "Using sdkmanager: $SDKMANAGER"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+
+          # Accept all Android SDK licenses (disable pipefail temporarily so 'yes' SIGPIPE doesn't fail)
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+          set -o pipefail
 
           # Detect compileSdk version generically from app/build.gradle(.kts)
           SDK_VER=""
@@ -59,13 +92,21 @@ jobs:
             fi
           done
 
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platform-tools" || true
+
           if [ -n "$SDK_VER" ]; then
             echo "Detected compileSdk: $SDK_VER"
-            sdkmanager --install "platform-tools" "platforms;android-${SDK_VER}" "build-tools;${SDK_VER}.0.0" || \
-            sdkmanager --install "platform-tools" "platforms;android-${SDK_VER}" || true
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
+              "platforms;android-${SDK_VER}" \
+              "build-tools;${SDK_VER}.0.0" || \
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
+              "platforms;android-${SDK_VER}" || \
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel=1 --install \
+              "platforms;android-${SDK_VER}" \
+              "build-tools;${SDK_VER}.0.0" || \
+            echo "Warning: exact platform android-${SDK_VER} not pre-installed via sdkmanager; letting AGP resolve it."
           else
             echo "Could not auto-detect compileSdk; relying on AGP auto-download with accepted licenses."
-            sdkmanager --install "platform-tools" || true
           fi
 
       - name: Prepare Gradle runner
