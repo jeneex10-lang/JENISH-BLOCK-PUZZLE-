@@ -1,0 +1,254 @@
+name: Build & Release Android Debug APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-debug-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RELEASE_TAG: latest-debug
+  APK_ASSET_NAME: app-debug.apk
+
+jobs:
+  build-and-release:
+    name: Compile Debug APK & Publish Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK licenses & install required compileSdk
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+
+          # Detect compileSdk version generically from app/build.gradle(.kts)
+          SDK_VER=""
+          for f in app/build.gradle.kts app/build.gradle; do
+            if [ -f "$f" ]; then
+              SDK_VER="$(python3 -c '
+          import re, sys
+          text = open(sys.argv[1], "r", encoding="utf-8", errors="ignore").read()
+          m = re.search(r"compileSdk\s*\{\s*version\s*=\s*release\((\d+)\)", text)
+          if not m:
+              m = re.search(r"compileSdk(?:Version)?\s*[=\s]\s*(\d+)", text)
+          print(m.group(1) if m else "")
+          ' "$f")"
+              [ -n "$SDK_VER" ] && break
+            fi
+          done
+
+          if [ -n "$SDK_VER" ]; then
+            echo "Detected compileSdk: $SDK_VER"
+            sdkmanager --install "platform-tools" "platforms;android-${SDK_VER}" "build-tools;${SDK_VER}.0.0" || \
+            sdkmanager --install "platform-tools" "platforms;android-${SDK_VER}" || true
+          else
+            echo "Could not auto-detect compileSdk; relying on AGP auto-download with accepted licenses."
+            sdkmanager --install "platform-tools" || true
+          fi
+
+      - name: Prepare Gradle runner
+        id: gradle_check
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "./gradlew" ] && [ -f "./gradle/wrapper/gradle-wrapper.jar" ]; then
+            chmod +x ./gradlew
+            echo "use_wrapper=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "use_wrapper=false" >> "$GITHUB_OUTPUT"
+            GRADLE_VER="$(python3 -c '
+          import re
+          try:
+              text = open("gradle/wrapper/gradle-wrapper.properties").read()
+              m = re.search(r"gradle-([\d.]+)-", text)
+              print(m.group(1) if m else "9.3.1")
+          except FileNotFoundError:
+              print("9.3.1")
+          ')"
+            echo "gradle_version=$GRADLE_VER" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Gradle (caching & fallback if wrapper missing)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ steps.gradle_check.outputs.use_wrapper == 'true' && 'wrapper' || steps.gradle_check.outputs.gradle_version }}
+
+      - name: Restore or generate debug keystore
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "./debug.keystore" ]; then
+            echo "Using existing repository debug.keystore."
+          elif [ -f "./debug.keystore.base64" ] && [ -s "./debug.keystore.base64" ]; then
+            echo "Restoring debug.keystore from debug.keystore.base64..."
+            tr -d '[:space:]' < ./debug.keystore.base64 | base64 -d > ./debug.keystore
+          else
+            echo "Generating standard Android debug.keystore for debug signing..."
+            keytool -genkeypair -v \
+              -keystore ./debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Ensure secrets default file exists
+        shell: bash
+        run: |
+          if [ ! -f "./.env" ] && [ ! -f "./.env.example" ]; then
+            touch ./.env.example
+          fi
+
+      - name: Compile Debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.gradle_check.outputs.use_wrapper }}" = "true" ]; then
+            ./gradlew :app:assembleDebug --stacktrace --no-daemon
+          else
+            gradle :app:assembleDebug --stacktrace --no-daemon
+          fi
+
+      - name: Stage, verify & inspect APK
+        id: apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_SRC="$(find app/build/outputs/apk/debug -maxdepth 2 -type f -name '*.apk' | head -n 1 || true)"
+          if [ -z "$APK_SRC" ] || [ ! -s "$APK_SRC" ]; then
+            echo "::error::No debug APK found under app/build/outputs/apk/debug/"
+            exit 1
+          fi
+
+          mkdir -p dist
+          cp "$APK_SRC" "dist/${APK_ASSET_NAME}"
+
+          APK_SIZE_BYTES="$(wc -c < "dist/${APK_ASSET_NAME}" | tr -d '[:space:]')"
+          APK_SIZE_HUMAN="$(du -h "dist/${APK_ASSET_NAME}" | cut -f1)"
+          APK_SHA256="$(sha256sum "dist/${APK_ASSET_NAME}" | awk '{print $1}')"
+
+          META_FILE="app/build/outputs/apk/debug/output-metadata.json"
+          APP_ID="unknown"
+          VERSION_NAME="1.0"
+          VERSION_CODE="1"
+          if [ -f "$META_FILE" ]; then
+            read -r APP_ID VERSION_NAME VERSION_CODE < <(python3 -c '
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          el = (data.get("elements") or [{}])[0]
+          print(
+              data.get("applicationId", "unknown"),
+              el.get("versionName", "1.0"),
+              el.get("versionCode", "1"),
+          )
+          ' "$META_FILE")
+          fi
+
+          # Verify APK signature with apksigner when present
+          APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "dist/${APK_ASSET_NAME}"
+          else
+            echo "apksigner not found; skipping signature printout."
+          fi
+
+          DIRECT_LATEST_URL="https://github.com/${{ github.repository }}/releases/latest/download/${APK_ASSET_NAME}"
+          DIRECT_TAG_URL="https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/${APK_ASSET_NAME}"
+
+          echo "app_id=$APP_ID" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "size_human=$APK_SIZE_HUMAN" >> "$GITHUB_OUTPUT"
+          echo "size_bytes=$APK_SIZE_BYTES" >> "$GITHUB_OUTPUT"
+          echo "sha256=$APK_SHA256" >> "$GITHUB_OUTPUT"
+          echo "direct_latest_url=$DIRECT_LATEST_URL" >> "$GITHUB_OUTPUT"
+          echo "direct_tag_url=$DIRECT_TAG_URL" >> "$GITHUB_OUTPUT"
+
+          cat <<EOF > dist/release-notes.md
+          ### Installable Android Debug APK
+
+          **Direct Download (Permanent Latest URL):**
+          ${DIRECT_LATEST_URL}
+
+          | Field | Value |
+          | --- | --- |
+          | Application ID | \`${APP_ID}\` |
+          | Version | \`${VERSION_NAME}\` (code \`${VERSION_CODE}\`) |
+          | File Size | ${APK_SIZE_HUMAN} (${APK_SIZE_BYTES} bytes) |
+          | SHA-256 | \`${APK_SHA256}\` |
+          | Commit | \`${GITHUB_SHA::7}\` |
+          EOF
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-apk
+          path: dist/${{ env.APK_ASSET_NAME }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish or update permanent GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TITLE="Latest Debug APK (v${{ steps.apk.outputs.version_name }} · ${GITHUB_SHA::7})"
+
+          # Ensure release tag points to the newly built commit
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f "${RELEASE_TAG}" "${GITHUB_SHA}"
+          git push -f origin "refs/tags/${RELEASE_TAG}"
+
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" "dist/${APK_ASSET_NAME}" --clobber
+            gh release edit "${RELEASE_TAG}" \
+              --title "$TITLE" \
+              --notes-file dist/release-notes.md \
+              --latest
+          else
+            gh release create "${RELEASE_TAG}" "dist/${APK_ASSET_NAME}" \
+              --title "$TITLE" \
+              --notes-file dist/release-notes.md \
+              --latest
+          fi
+
+      - name: Write job summary with permanent download URL
+        shell: bash
+        run: |
+          cat <<EOF >> "$GITHUB_STEP_SUMMARY"
+          ## Android Debug APK Published
+
+          - **Permanent Direct Download URL:** ${{ steps.apk.outputs.direct_latest_url }}
+          - **Fixed-Tag Download URL:** ${{ steps.apk.outputs.direct_tag_url }}
+          - **Application ID:** \`${{ steps.apk.outputs.app_id }}\`
+          - **Version:** \`${{ steps.apk.outputs.version_name }}\` (code \`${{ steps.apk.outputs.version_code }}\`)
+          - **Size:** ${{ steps.apk.outputs.size_human }} (${{ steps.apk.outputs.size_bytes }} bytes)
+          - **SHA-256:** \`${{ steps.apk.outputs.sha256 }}\`
+          EOF

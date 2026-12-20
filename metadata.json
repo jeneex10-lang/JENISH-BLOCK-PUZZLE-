@@ -1,0 +1,6 @@
+{
+  "name": "Block Puzzle",
+  "description": "Classic 8x8 drag-and-drop block puzzle game with glossy blocks, combo line clears, procedural sound effects, haptic feedback, and saved high scores.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
