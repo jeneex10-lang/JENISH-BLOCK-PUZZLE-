@@ -38,4 +38,18 @@
     <string name="cd_board">%1$d by %1$d block puzzle board</string>
     <string name="cd_piece_slot">Puzzle piece %1$d</string>
     <string name="cd_trophy">Best score trophy</string>
+    <string name="cd_themes">Open block themes shop</string>
+    <string name="cd_coins">Coins balance</string>
+    <string name="label_themes_title">Block Themes</string>
+    <string name="label_themes_subtitle">Unlock 10 styles with levels &amp; coins</string>
+    <string name="label_theme_equipped">EQUIPPED</string>
+    <string name="label_theme_equip">EQUIP</string>
+    <string name="label_theme_level_req">LV %1$d</string>
+    <string name="label_theme_coins_req">%1$d</string>
+    <string name="label_theme_unlocked_badge">UNLOCKED!</string>
+    <string name="label_themes_unlocked_count">%1$d / %2$d</string>
+    <string name="label_close">Close</string>
+    <string name="label_coins_earned">+%1$d coins</string>
+    <string name="label_new_theme_unlocked">New theme unlocked: %1$s!</string>
+    <string name="label_need_more_coins">Need %1$d more coins</string>
 </resources>

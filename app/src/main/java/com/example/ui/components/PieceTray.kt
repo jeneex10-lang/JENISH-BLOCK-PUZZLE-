@@ -35,12 +35,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.game.BlockThemeSpec
 import com.example.game.PuzzlePiece
-import com.example.ui.theme.BlockPalette
 
 @Composable
 fun PieceTray(
     tray: List<PuzzlePiece?>,
+    theme: BlockThemeSpec,
     canPlaceFlags: List<Boolean>,
     draggingSlotIndex: Int?,
     onDragStart: (slotIndex: Int, fingerInRoot: Offset) -> Unit,
@@ -52,7 +53,7 @@ fun PieceTray(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(126.dp)
+            .height(124.dp)
             .padding(horizontal = 8.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
@@ -65,6 +66,7 @@ fun PieceTray(
             PieceSlot(
                 slotIndex = slotIndex,
                 piece = piece,
+                theme = theme,
                 canPlace = canPlace,
                 isHiddenDuringDrag = isBeingDragged,
                 onDragStart = { pos -> onDragStart(slotIndex, pos) },
@@ -84,6 +86,7 @@ fun PieceTray(
 private fun PieceSlot(
     slotIndex: Int,
     piece: PuzzlePiece?,
+    theme: BlockThemeSpec,
     canPlace: Boolean,
     isHiddenDuringDrag: Boolean,
     onDragStart: (fingerInRoot: Offset) -> Unit,
@@ -154,7 +157,6 @@ private fun PieceSlot(
     ) {
         if (piece != null) {
             val shape = piece.shape
-            // Fit comfortably within a ~94dp square slot, capping single blocks nicely at 20dp
             val maxDim = maxOf(shape.rows, shape.cols)
             val cellDp: Dp = when {
                 maxDim >= 6 -> 13.5.dp
@@ -167,6 +169,7 @@ private fun PieceSlot(
 
             MiniPieceCanvas(
                 piece = piece,
+                theme = theme,
                 cellSizeDp = cellDp,
                 gapDp = gapDp,
                 modifier = Modifier.alpha(alpha)
@@ -178,6 +181,7 @@ private fun PieceSlot(
 @Composable
 fun MiniPieceCanvas(
     piece: PuzzlePiece,
+    theme: BlockThemeSpec,
     cellSizeDp: Dp,
     gapDp: Dp,
     modifier: Modifier = Modifier
@@ -189,7 +193,7 @@ fun MiniPieceCanvas(
     val cellPx = with(density) { cellSizeDp.toPx() }
     val gapPx = with(density) { gapDp.toPx() }
     val cornerPx = with(density) { 4.5.dp.toPx() }
-    val baseColor = BlockPalette.getOrElse(piece.colorIndex) { BlockPalette.first() }
+    val baseColor = theme.palette[piece.colorIndex % theme.palette.size]
 
     Canvas(
         modifier = modifier.size(width = totalWidth, height = totalHeight)
@@ -204,7 +208,9 @@ fun MiniPieceCanvas(
                         ),
                         sizePx = cellPx,
                         baseColor = baseColor,
-                        cornerRadiusPx = cornerPx
+                        cornerRadiusPx = cornerPx,
+                        isNeonStyle = theme.isNeonStyle,
+                        isMetallicStyle = theme.isMetallicStyle
                     )
                 }
             }
@@ -212,12 +218,10 @@ fun MiniPieceCanvas(
     }
 }
 
-/**
- * Full-scale floating dragged piece rendered in root coordinates above the player's finger.
- */
 @Composable
 fun DragGhostCanvas(
     piece: PuzzlePiece,
+    theme: BlockThemeSpec,
     cellSizePx: Float,
     gapPx: Float,
     modifier: Modifier = Modifier
@@ -229,7 +233,7 @@ fun DragGhostCanvas(
     val widthDp = with(density) { widthPx.toDp() }
     val heightDp = with(density) { heightPx.toDp() }
     val cornerPx = with(density) { 6.dp.toPx() }
-    val baseColor = BlockPalette.getOrElse(piece.colorIndex) { BlockPalette.first() }
+    val baseColor = theme.palette[piece.colorIndex % theme.palette.size]
 
     Box(modifier = modifier.size(width = widthDp, height = heightDp)) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -240,7 +244,6 @@ fun DragGhostCanvas(
                             x = c * (cellSizePx + gapPx),
                             y = r * (cellSizePx + gapPx)
                         )
-                        // Soft elevated drop shadow beneath dragged piece
                         drawRoundRect(
                             color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.42f),
                             topLeft = Offset(topLeft.x + 2f, topLeft.y + 10f),
@@ -251,7 +254,9 @@ fun DragGhostCanvas(
                             topLeft = topLeft,
                             sizePx = cellSizePx,
                             baseColor = baseColor,
-                            cornerRadiusPx = cornerPx
+                            cornerRadiusPx = cornerPx,
+                            isNeonStyle = theme.isNeonStyle,
+                            isMetallicStyle = theme.isMetallicStyle
                         )
                     }
                 }

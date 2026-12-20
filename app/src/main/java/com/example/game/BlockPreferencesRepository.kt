@@ -18,6 +18,9 @@ private val Context.blockPuzzleDataStore: DataStore<Preferences> by preferencesD
 data class PersistedData(
     val bestScore: Int = 0,
     val highestLevel: Int = 1,
+    val coins: Int = 0,
+    val unlockedThemeIds: Set<String> = setOf(BlockThemes.DEFAULT_THEME_ID),
+    val selectedThemeId: String = BlockThemes.DEFAULT_THEME_ID,
     val soundEnabled: Boolean = true,
     val hapticsEnabled: Boolean = true,
     val savedGame: SavedGameState? = null
@@ -28,6 +31,9 @@ class BlockPreferencesRepository(private val context: Context) {
     private object Keys {
         val BEST_SCORE = intPreferencesKey("best_score")
         val HIGHEST_LEVEL = intPreferencesKey("highest_level")
+        val COINS = intPreferencesKey("coins")
+        val UNLOCKED_THEMES = stringPreferencesKey("unlocked_themes")
+        val SELECTED_THEME_ID = stringPreferencesKey("selected_theme_id")
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         val SAVED_LEVEL = intPreferencesKey("saved_level")
@@ -45,6 +51,25 @@ class BlockPreferencesRepository(private val context: Context) {
         val prefs = context.blockPuzzleDataStore.data.first()
         val bestScore = prefs[Keys.BEST_SCORE] ?: 0
         val highestLevel = (prefs[Keys.HIGHEST_LEVEL] ?: 1).coerceIn(1, MAX_LEVEL)
+        val coins = (prefs[Keys.COINS] ?: 0).coerceAtLeast(0)
+        val rawUnlocked = prefs[Keys.UNLOCKED_THEMES]
+        val parsedUnlocked = rawUnlocked
+            ?.split(",")
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.toSet()
+            ?: emptySet()
+        val unlockedThemeIds = buildSet {
+            add(BlockThemes.DEFAULT_THEME_ID)
+            addAll(parsedUnlocked)
+            BlockThemes.all.forEach { theme ->
+                if (BlockThemes.isUnlocked(theme, parsedUnlocked, highestLevel)) {
+                    add(theme.id)
+                }
+            }
+        }
+        val rawSelected = prefs[Keys.SELECTED_THEME_ID] ?: BlockThemes.DEFAULT_THEME_ID
+        val selectedThemeId = if (rawSelected in unlockedThemeIds) rawSelected else BlockThemes.DEFAULT_THEME_ID
         val soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true
         val hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true
 
@@ -78,10 +103,31 @@ class BlockPreferencesRepository(private val context: Context) {
         return PersistedData(
             bestScore = bestScore,
             highestLevel = highestLevel,
+            coins = coins,
+            unlockedThemeIds = unlockedThemeIds,
+            selectedThemeId = selectedThemeId,
             soundEnabled = soundEnabled,
             hapticsEnabled = hapticsEnabled,
             savedGame = savedGame
         )
+    }
+
+    suspend fun saveCoins(coins: Int) {
+        context.blockPuzzleDataStore.edit { prefs ->
+            prefs[Keys.COINS] = coins.coerceAtLeast(0)
+        }
+    }
+
+    suspend fun saveUnlockedThemes(unlockedIds: Set<String>) {
+        context.blockPuzzleDataStore.edit { prefs ->
+            prefs[Keys.UNLOCKED_THEMES] = unlockedIds.joinToString(",")
+        }
+    }
+
+    suspend fun saveSelectedTheme(themeId: String) {
+        context.blockPuzzleDataStore.edit { prefs ->
+            prefs[Keys.SELECTED_THEME_ID] = themeId
+        }
     }
 
     suspend fun saveBestScore(bestScore: Int) {

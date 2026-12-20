@@ -80,6 +80,16 @@ class SoundEffectsPlayer {
         playToneAsync(freqHz = 185.0, durationMs = 110, wave = Wave.SAWTOOTH, volume = 0.14f)
     }
 
+    fun playThemeUnlock(enabled: Boolean) {
+        if (!enabled) return
+        scope.launch {
+            playToneBlocking(freqHz = 523.25, durationMs = 75, wave = Wave.TRIANGLE, volume = 0.24f)
+            playToneBlocking(freqHz = 659.25, durationMs = 75, wave = Wave.TRIANGLE, volume = 0.24f)
+            playToneBlocking(freqHz = 783.99, durationMs = 80, wave = Wave.TRIANGLE, volume = 0.26f)
+            playToneBlocking(freqHz = 1046.50, durationMs = 190, wave = Wave.SINE, volume = 0.28f)
+        }
+    }
+
     private fun playToneAsync(
         freqHz: Double,
         durationMs: Int,

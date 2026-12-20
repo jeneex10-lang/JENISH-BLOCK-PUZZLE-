@@ -18,6 +18,7 @@ enum class HapticCue {
     LINE_CLEAR,
     HAZARD_DROP,
     LEVEL_UP,
+    THEME_UNLOCK,
     GAME_OVER
 }
 
@@ -72,6 +73,9 @@ class BlockPuzzleViewModel(
                         canPlaceInSlot = BlockPuzzleEngine.computeCanPlaceFlags(saved.grid, saved.tray),
                         score = saved.score,
                         bestScore = maxOf(persisted.bestScore, saved.score),
+                        coins = persisted.coins,
+                        unlockedThemeIds = persisted.unlockedThemeIds,
+                        selectedThemeId = persisted.selectedThemeId,
                         comboStreak = saved.comboStreak,
                         hasPlacedAnyPiece = saved.score > 0,
                         soundEnabled = persisted.soundEnabled,
@@ -83,6 +87,9 @@ class BlockPuzzleViewModel(
                     current.copy(
                         bestScore = persisted.bestScore,
                         highestLevel = persisted.highestLevel,
+                        coins = persisted.coins,
+                        unlockedThemeIds = persisted.unlockedThemeIds,
+                        selectedThemeId = persisted.selectedThemeId,
                         soundEnabled = persisted.soundEnabled,
                         hapticsEnabled = persisted.hapticsEnabled
                     )
@@ -109,7 +116,7 @@ class BlockPuzzleViewModel(
         liftOffsetPx: Float
     ) {
         val state = _uiState.value
-        if (state.isGameOver || state.showRestartConfirm || state.pendingLevelUp != null) return
+        if (state.isGameOver || state.showRestartConfirm || state.pendingLevelUp != null || state.showThemeShop) return
         val piece = state.tray.getOrNull(slotIndex) ?: return
 
         soundPlayer.playPickup(state.soundEnabled)
@@ -194,6 +201,11 @@ class BlockPuzzleViewModel(
         val levelCompleted = newLevelLines >= currentConfig.targetLines
 
         val levelBonus = if (levelCompleted) state.level * 250 else 0
+        val clearCoins = BlockThemes.coinRewardForClear(linesCleared)
+        val levelCoins = if (levelCompleted) BlockThemes.coinRewardForLevelUp(state.level) else 0
+        val totalCoinsGained = clearCoins + levelCoins
+        val newCoins = state.coins + totalCoinsGained
+
         val newScore = state.score + result.totalPointsGained + levelBonus
         val beatBest = newScore > state.bestScore
         val newBest = maxOf(state.bestScore, newScore)
@@ -233,9 +245,27 @@ class BlockPuzzleViewModel(
                 id = nextEffectId++,
                 linesCleared = linesCleared,
                 bonusPoints = result.bonusPoints,
+                coinsEarned = clearCoins,
                 isNewBest = beatBest && !state.isNewBestThisGame && state.bestScore > 0
             )
         } else null
+
+        val newHighestLevel = maxOf(
+            state.highestLevel,
+            if (levelCompleted && state.level < MAX_LEVEL) state.level + 1 else state.level
+        )
+
+        // Check for newly unlocked level-based themes
+        val newlyUnlockedThemes = BlockThemes.all.filter { theme ->
+            theme.unlockType == UnlockType.LEVEL &&
+                theme.id !in state.unlockedThemeIds &&
+                newHighestLevel >= theme.requiredLevel
+        }
+        val updatedUnlockedIds = if (newlyUnlockedThemes.isNotEmpty()) {
+            state.unlockedThemeIds + newlyUnlockedThemes.map { it.id }
+        } else {
+            state.unlockedThemeIds
+        }
 
         val levelUpBanner = if (levelCompleted) {
             val isVictory1000 = state.level >= MAX_LEVEL
@@ -247,6 +277,8 @@ class BlockPuzzleViewModel(
                 nextGridSize = nextCfg.gridSize,
                 gridExpanded = !isVictory1000 && nextCfg.gridSize > currentConfig.gridSize,
                 bonusPoints = levelBonus,
+                coinsEarned = levelCoins,
+                unlockedThemeNames = newlyUnlockedThemes.map { it.displayName },
                 unlockedNewShapes = !isVictory1000 && nextCfg.unlockedTier > currentConfig.unlockedTier,
                 introducedArmor = !isVictory1000 && currentConfig.armorRatio <= 0f && nextCfg.armorRatio > 0f,
                 introducedDrops = !isVictory1000 && currentConfig.dropIntervalMoves == null && nextCfg.dropIntervalMoves != null,
@@ -254,11 +286,6 @@ class BlockPuzzleViewModel(
                 isVictory1000 = isVictory1000
             )
         } else null
-
-        val newHighestLevel = maxOf(
-            state.highestLevel,
-            if (levelCompleted && state.level < MAX_LEVEL) state.level + 1 else state.level
-        )
 
         when {
             levelCompleted -> {
@@ -289,6 +316,8 @@ class BlockPuzzleViewModel(
                 canPlaceInSlot = canPlaceFlags,
                 score = newScore,
                 bestScore = newBest,
+                coins = newCoins,
+                unlockedThemeIds = updatedUnlockedIds,
                 highestLevel = newHighestLevel,
                 levelLinesCleared = newLevelLines,
                 movesWithoutClear = newMovesWithoutClear,
@@ -306,10 +335,12 @@ class BlockPuzzleViewModel(
             )
         }
 
-        // Persist best score, highest level, and active game state
+        // Persist best score, highest level, coins, unlocked themes, and active game state
         viewModelScope.launch {
             if (beatBest) repository.saveBestScore(newBest)
+            if (totalCoinsGained > 0) repository.saveCoins(newCoins)
             if (newHighestLevel > state.highestLevel) repository.saveHighestLevel(newHighestLevel)
+            if (newlyUnlockedThemes.isNotEmpty()) repository.saveUnlockedThemes(updatedUnlockedIds)
             if (gameOverNow) {
                 repository.clearSavedGame()
             } else if (!levelCompleted) {
@@ -440,6 +471,65 @@ class BlockPuzzleViewModel(
 
     fun cancelDrag() {
         _uiState.update { it.copy(dragState = null) }
+    }
+
+    fun openThemeShop() {
+        soundPlayer.playPickup(_uiState.value.soundEnabled)
+        emitHaptic(HapticCue.PICKUP)
+        _uiState.update { it.copy(showThemeShop = true, dragState = null) }
+    }
+
+    fun closeThemeShop() {
+        _uiState.update { it.copy(showThemeShop = false, themeUnlockFlashId = null) }
+    }
+
+    fun selectOrUnlockTheme(themeId: String) {
+        val state = _uiState.value
+        val theme = BlockThemes.byId(themeId)
+        val alreadyUnlocked = BlockThemes.isUnlocked(theme, state.unlockedThemeIds, state.highestLevel)
+
+        if (alreadyUnlocked) {
+            if (state.selectedThemeId != theme.id) {
+                soundPlayer.playPickup(state.soundEnabled)
+                emitHaptic(HapticCue.SNAP)
+                _uiState.update { it.copy(selectedThemeId = theme.id) }
+                viewModelScope.launch { repository.saveSelectedTheme(theme.id) }
+            }
+            return
+        }
+
+        if (theme.unlockType == UnlockType.COINS && state.coins >= theme.coinCost) {
+            val remainingCoins = state.coins - theme.coinCost
+            val updatedUnlocked = state.unlockedThemeIds + theme.id
+            soundPlayer.playThemeUnlock(state.soundEnabled)
+            emitHaptic(HapticCue.THEME_UNLOCK)
+
+            _uiState.update { current ->
+                current.copy(
+                    coins = remainingCoins,
+                    unlockedThemeIds = updatedUnlocked,
+                    selectedThemeId = theme.id,
+                    themeUnlockFlashId = theme.id
+                )
+            }
+
+            viewModelScope.launch {
+                repository.saveCoins(remainingCoins)
+                repository.saveUnlockedThemes(updatedUnlocked)
+                repository.saveSelectedTheme(theme.id)
+                delay(900L)
+                _uiState.update { current ->
+                    if (current.themeUnlockFlashId == theme.id) {
+                        current.copy(themeUnlockFlashId = null)
+                    } else {
+                        current
+                    }
+                }
+            }
+        } else {
+            // Subtle feedback when locked / insufficient coins
+            emitHaptic(HapticCue.HAZARD_DROP)
+        }
     }
 
     fun toggleSound() {

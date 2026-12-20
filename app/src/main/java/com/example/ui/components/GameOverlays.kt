@@ -28,6 +28,8 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
@@ -137,14 +139,46 @@ fun LevelUpOverlay(
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = stringResource(R.string.label_level_bonus, banner.bonusPoints),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = GoldAccent
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.label_level_bonus, banner.bonusPoints),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = GoldAccent
+                            )
+                            if (banner.coinsEarned > 0) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50.dp))
+                                        .background(GoldAccent.copy(alpha = 0.16f))
+                                        .border(1.dp, GoldAccent.copy(alpha = 0.4f), RoundedCornerShape(50.dp))
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MonetizationOn,
+                                        contentDescription = null,
+                                        tint = GoldAccent,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.label_coins_earned, banner.coinsEarned),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                        color = GoldAccent
+                                    )
+                                }
+                            }
+                        }
 
-                        // Show highlights of what gets bigger / harder next
-                        val hasHighlights = banner.gridExpanded || banner.unlockedNewShapes || banner.introducedArmor || banner.introducedDrops
+                        // Show highlights of what gets bigger / harder / unlocked next
+                        val hasHighlights = banner.gridExpanded ||
+                            banner.unlockedNewShapes ||
+                            banner.introducedArmor ||
+                            banner.introducedDrops ||
+                            banner.unlockedThemeNames.isNotEmpty()
                         if (hasHighlights) {
                             Spacer(modifier = Modifier.height(14.dp))
                             Column(
@@ -156,6 +190,13 @@ fun LevelUpOverlay(
                                     .padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                banner.unlockedThemeNames.forEach { themeName ->
+                                    UnlockRow(
+                                        icon = Icons.Rounded.Palette,
+                                        text = stringResource(R.string.label_new_theme_unlocked, themeName),
+                                        tint = GoldAccent
+                                    )
+                                }
                                 if (banner.gridExpanded) {
                                     UnlockRow(
                                         icon = Icons.Rounded.GridView,

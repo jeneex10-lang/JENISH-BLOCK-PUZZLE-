@@ -18,12 +18,14 @@ import com.example.ui.theme.CellEmptyHighlight
 fun DrawScope.drawEmptyCell(
     topLeft: Offset,
     sizePx: Float,
-    cornerRadiusPx: Float
+    cornerRadiusPx: Float,
+    emptyTop: Color = CellEmpty,
+    emptyBottom: Color = CellEmptyHighlight
 ) {
     val radius = CornerRadius(cornerRadiusPx, cornerRadiusPx)
     drawRoundRect(
         brush = Brush.verticalGradient(
-            colors = listOf(CellEmpty, CellEmptyHighlight),
+            colors = listOf(emptyTop, emptyBottom),
             startY = topLeft.y,
             endY = topLeft.y + sizePx
         ),
@@ -32,7 +34,7 @@ fun DrawScope.drawEmptyCell(
         cornerRadius = radius
     )
     drawRoundRect(
-        color = Color.Black.copy(alpha = 0.22f),
+        color = Color.Black.copy(alpha = 0.24f),
         topLeft = topLeft,
         size = Size(sizePx, sizePx),
         cornerRadius = radius,
@@ -41,8 +43,8 @@ fun DrawScope.drawEmptyCell(
 }
 
 /**
- * Draws a glossy 3D beveled block tile mirroring and elevating the original CSS bevel aesthetic.
- * When [isArmored] is true, adds a crisp metallic double-rim shield signifying it takes 2 line clears.
+ * Draws a glossy 3D beveled block tile supporting theme-specific Neon glow,
+ * Metallic sheen (Black/Golden/Diamond), and 2-hit armored shield rims.
  */
 fun DrawScope.drawGlossyBlock(
     topLeft: Offset,
@@ -53,51 +55,87 @@ fun DrawScope.drawGlossyBlock(
     highlightBoost: Float = 0f,
     glowStroke: Boolean = false,
     isArmored: Boolean = false,
-    hazardFlash: Boolean = false
+    hazardFlash: Boolean = false,
+    isNeonStyle: Boolean = false,
+    isMetallicStyle: Boolean = false,
+    emptyTop: Color = CellEmpty,
+    emptyBottom: Color = CellEmptyHighlight
 ) {
     if (sizePx <= 1f || alpha <= 0.01f) return
 
-    val effectiveBase = if (highlightBoost > 0f) {
-        lerp(baseColor, Color.White, highlightBoost.coerceIn(0f, 0.72f))
-    } else if (isArmored) {
-        lerp(baseColor, Color(0xFF1E293B), 0.22f)
-    } else {
-        baseColor
+    val effectiveBase = when {
+        highlightBoost > 0f -> lerp(baseColor, Color.White, highlightBoost.coerceIn(0f, 0.72f))
+        isArmored -> lerp(baseColor, Color(0xFF1E293B), 0.22f)
+        else -> baseColor
     }
-    val topLight = lerp(effectiveBase, Color.White, if (isArmored) 0.16f else 0.22f).copy(alpha = alpha)
-    val bottomDark = lerp(effectiveBase, Color.Black, if (isArmored) 0.28f else 0.20f).copy(alpha = alpha)
+    val topLight = lerp(
+        effectiveBase,
+        Color.White,
+        when {
+            isMetallicStyle -> 0.36f
+            isArmored -> 0.16f
+            else -> 0.22f
+        }
+    ).copy(alpha = alpha)
+    val bottomDark = lerp(
+        effectiveBase,
+        Color.Black,
+        when {
+            isMetallicStyle -> 0.30f
+            isArmored -> 0.28f
+            else -> 0.20f
+        }
+    ).copy(alpha = alpha)
     val radius = CornerRadius(cornerRadiusPx, cornerRadiusPx)
 
-    // Outer pulse ring for will-clear lines or freshly spawned hazard blocks
-    if (glowStroke || hazardFlash) {
-        val ringColor = if (hazardFlash) Color(0xFFFF6B6B) else Color.White
+    // Outer neon/clear/hazard aura
+    if (glowStroke || hazardFlash || isNeonStyle) {
+        val ringColor = when {
+            hazardFlash -> Color(0xFFFF6B6B)
+            glowStroke -> Color.White
+            else -> baseColor
+        }
+        val ringAlpha = when {
+            hazardFlash -> 0.88f
+            glowStroke -> 0.52f * alpha
+            else -> 0.34f * alpha
+        }
         drawRoundRect(
-            color = ringColor.copy(alpha = if (hazardFlash) 0.85f else 0.55f * alpha),
+            color = ringColor.copy(alpha = ringAlpha),
             topLeft = Offset(topLeft.x - 1.5f, topLeft.y - 1.5f),
             size = Size(sizePx + 3f, sizePx + 3f),
             cornerRadius = CornerRadius(cornerRadiusPx + 1.5f, cornerRadiusPx + 1.5f)
         )
     }
 
-    // Main body gradient
-    drawRoundRect(
-        brush = Brush.verticalGradient(
+    // Main body gradient (diagonal sheen for metallic themes like Gold/Black/Diamond)
+    val bodyBrush = if (isMetallicStyle) {
+        Brush.linearGradient(
+            colors = listOf(topLight, effectiveBase.copy(alpha = alpha), bottomDark),
+            start = topLeft,
+            end = Offset(topLeft.x + sizePx, topLeft.y + sizePx)
+        )
+    } else {
+        Brush.verticalGradient(
             colors = listOf(topLight, effectiveBase.copy(alpha = alpha), bottomDark),
             startY = topLeft.y,
             endY = topLeft.y + sizePx
-        ),
+        )
+    }
+    drawRoundRect(
+        brush = bodyBrush,
         topLeft = topLeft,
         size = Size(sizePx, sizePx),
         cornerRadius = radius
     )
 
     // Top inner glossy bevel sheen
-    val bevelHeight = (sizePx * 0.20f).coerceAtLeast(2.0f)
+    val bevelHeight = (sizePx * 0.22f).coerceAtLeast(2.0f)
     val inset = (sizePx * 0.08f).coerceAtLeast(1.2f)
     drawRoundRect(
         brush = Brush.verticalGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.42f * alpha),
+                Color.White.copy(alpha = (if (isMetallicStyle) 0.56f else 0.42f) * alpha),
                 Color.White.copy(alpha = 0.0f)
             ),
             startY = topLeft.y + inset * 0.5f,
@@ -117,7 +155,7 @@ fun DrawScope.drawGlossyBlock(
         cornerRadius = CornerRadius(cornerRadiusPx * 0.6f, cornerRadiusPx * 0.6f)
     )
 
-    // Armored 2-hit steel shield bezel & diagonal X accent
+    // Armored 2-hit steel shield bezel & diamond emblem
     if (isArmored) {
         val steelColor = Color(0xFFE2E8F0).copy(alpha = 0.88f * alpha)
         val innerInset = (sizePx * 0.18f).coerceAtLeast(2.5f)
@@ -151,17 +189,17 @@ fun DrawScope.drawGlossyBlock(
             style = Stroke(width = (sizePx * 0.055f).coerceIn(1.0f, 2.0f))
         )
     } else {
-        // Crisp inner rim stroke for normal blocks
         drawRoundRect(
-            color = if (glowStroke) {
-                Color.White.copy(alpha = 0.90f * alpha)
-            } else {
-                Color.White.copy(alpha = 0.20f * alpha)
+            color = when {
+                glowStroke -> Color.White.copy(alpha = 0.90f * alpha)
+                isNeonStyle -> lerp(baseColor, Color.White, 0.45f).copy(alpha = 0.72f * alpha)
+                isMetallicStyle -> Color.White.copy(alpha = 0.36f * alpha)
+                else -> Color.White.copy(alpha = 0.20f * alpha)
             },
             topLeft = Offset(topLeft.x + 0.75f, topLeft.y + 0.75f),
             size = Size((sizePx - 1.5f).coerceAtLeast(1f), (sizePx - 1.5f).coerceAtLeast(1f)),
             cornerRadius = radius,
-            style = Stroke(width = if (glowStroke) 2.0f else 1.1f)
+            style = Stroke(width = if (glowStroke || isNeonStyle) 2.0f else 1.1f)
         )
     }
 }

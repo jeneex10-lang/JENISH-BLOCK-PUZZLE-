@@ -11,6 +11,8 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,10 +30,13 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.VolumeOff
@@ -41,6 +46,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,6 +76,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.game.BASE_GRID_SIZE
 import com.example.game.BlockPuzzleViewModel
+import com.example.game.BlockThemes
 import com.example.game.GameUiState
 import com.example.game.HapticCue
 import com.example.game.MAX_LEVEL
@@ -79,6 +87,7 @@ import com.example.ui.components.GameOverOverlay
 import com.example.ui.components.LevelUpOverlay
 import com.example.ui.components.PieceTray
 import com.example.ui.components.RestartConfirmOverlay
+import com.example.ui.components.ThemeShopOverlay
 import com.example.ui.components.gapDpForGridSize
 import com.example.ui.theme.CoralAlert
 import com.example.ui.theme.GlassButtonBg
@@ -86,8 +95,6 @@ import com.example.ui.theme.GlassButtonBorder
 import com.example.ui.theme.GlassCardBg
 import com.example.ui.theme.GlassCardBorder
 import com.example.ui.theme.GoldAccent
-import com.example.ui.theme.MidnightBottom
-import com.example.ui.theme.MidnightTop
 import com.example.ui.theme.PlayGradientEnd
 import com.example.ui.theme.PlayGradientStart
 import com.example.ui.theme.TextPrimary
@@ -105,6 +112,10 @@ fun BlockPuzzleScreen(
     val density = LocalDensity.current
     val touchLiftPx = with(density) { 78.dp.toPx() }
     val defaultGapPx = with(density) { gapDpForGridSize(BASE_GRID_SIZE).dp.toPx() }
+    val activeTheme = uiState.activeTheme
+    val hasAffordableTheme = remember(uiState.unlockedThemeIds, uiState.highestLevel, uiState.coins) {
+        BlockThemes.canAffordAnyLocked(uiState.unlockedThemeIds, uiState.highestLevel, uiState.coins)
+    }
 
     var boardGeometry by remember { mutableStateOf(BoardGeometry(gapPx = defaultGapPx)) }
 
@@ -117,6 +128,7 @@ fun BlockPuzzleScreen(
             HapticCue.LINE_CLEAR,
             HapticCue.HAZARD_DROP,
             HapticCue.LEVEL_UP,
+            HapticCue.THEME_UNLOCK,
             HapticCue.GAME_OVER -> haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         }
     }
@@ -152,7 +164,7 @@ fun BlockPuzzleScreen(
             .fillMaxSize()
             .background(
                 Brush.linearGradient(
-                    colors = listOf(MidnightTop, MidnightBottom),
+                    colors = listOf(activeTheme.bgTop, activeTheme.bgBottom),
                     start = Offset(0f, 0f),
                     end = Offset(1000f, 2000f)
                 )
@@ -160,7 +172,7 @@ fun BlockPuzzleScreen(
             .drawBehind {
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color(0x281982C4), Color.Transparent),
+                        colors = listOf(activeTheme.glowPrimary, Color.Transparent),
                         center = Offset(size.width * 0.5f, size.height * 0.44f),
                         radius = size.minDimension * 0.72f
                     ),
@@ -169,7 +181,7 @@ fun BlockPuzzleScreen(
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color(0x1606D6A0), Color.Transparent),
+                        colors = listOf(activeTheme.glowSecondary, Color.Transparent),
                         center = Offset(size.width * 0.85f, size.height * 0.14f),
                         radius = size.minDimension * 0.45f
                     ),
@@ -202,6 +214,7 @@ fun BlockPuzzleScreen(
                         BoardView(
                             gridSize = uiState.gridSize,
                             grid = uiState.grid,
+                            theme = activeTheme,
                             preview = uiState.dragState?.preview,
                             clearingCells = uiState.clearingCells,
                             droppedHazardCells = uiState.droppedHazardCells,
@@ -227,13 +240,18 @@ fun BlockPuzzleScreen(
                             onToggleHaptics = viewModel::toggleHaptics,
                             onRestartClick = viewModel::requestRestart
                         )
-                        LevelProgressCard(state = uiState)
+                        LevelProgressCard(
+                            state = uiState,
+                            hasAffordableTheme = hasAffordableTheme,
+                            onOpenThemes = viewModel::openThemeShop
+                        )
                         StreakOrHintBanner(
                             comboStreak = uiState.comboStreak,
                             hasPlacedAnyPiece = uiState.hasPlacedAnyPiece
                         )
                         PieceTray(
                             tray = uiState.tray,
+                            theme = activeTheme,
                             canPlaceFlags = uiState.canPlaceInSlot,
                             draggingSlotIndex = uiState.dragState?.slotIndex,
                             onDragStart = { slot, pos ->
@@ -270,6 +288,8 @@ fun BlockPuzzleScreen(
 
                     LevelProgressCard(
                         state = uiState,
+                        hasAffordableTheme = hasAffordableTheme,
+                        onOpenThemes = viewModel::openThemeShop,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
 
@@ -288,6 +308,7 @@ fun BlockPuzzleScreen(
                         BoardView(
                             gridSize = uiState.gridSize,
                             grid = uiState.grid,
+                            theme = activeTheme,
                             preview = uiState.dragState?.preview,
                             clearingCells = uiState.clearingCells,
                             droppedHazardCells = uiState.droppedHazardCells,
@@ -302,6 +323,7 @@ fun BlockPuzzleScreen(
 
                     PieceTray(
                         tray = uiState.tray,
+                        theme = activeTheme,
                         canPlaceFlags = uiState.canPlaceInSlot,
                         draggingSlotIndex = uiState.dragState?.slotIndex,
                         onDragStart = { slot, pos ->
@@ -318,7 +340,7 @@ fun BlockPuzzleScreen(
             }
         }
 
-        // Full-scale floating dragged piece overlay matched to current gridSize
+        // Full-scale floating dragged piece overlay styled in the active theme
         val activeDrag = uiState.dragState
         if (activeDrag != null && boardGeometry.widthPx > 0f) {
             val shape = activeDrag.piece.shape
@@ -332,6 +354,7 @@ fun BlockPuzzleScreen(
 
             DragGhostCanvas(
                 piece = activeDrag.piece,
+                theme = activeTheme,
                 cellSizePx = cellSize,
                 gapPx = gap,
                 modifier = Modifier.offset {
@@ -339,6 +362,17 @@ fun BlockPuzzleScreen(
                 }
             )
         }
+
+        ThemeShopOverlay(
+            visible = uiState.showThemeShop,
+            coins = uiState.coins,
+            highestLevel = uiState.highestLevel,
+            unlockedThemeIds = uiState.unlockedThemeIds,
+            selectedThemeId = uiState.selectedThemeId,
+            flashThemeId = uiState.themeUnlockFlashId,
+            onSelectOrUnlock = viewModel::selectOrUnlockTheme,
+            onClose = viewModel::closeThemeShop
+        )
 
         LevelUpOverlay(
             banner = uiState.pendingLevelUp,
@@ -368,8 +402,11 @@ fun BlockPuzzleScreen(
 @Composable
 private fun LevelProgressCard(
     state: GameUiState,
+    hasAffordableTheme: Boolean,
+    onOpenThemes: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val activeTheme = state.activeTheme
     val fractionTarget = if (state.targetLines > 0) {
         (state.levelLinesCleared.toFloat() / state.targetLines.toFloat()).coerceIn(0f, 1f)
     } else 0f
@@ -413,17 +450,115 @@ private fun LevelProgressCard(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
-                        .background(PlayGradientStart.copy(alpha = 0.18f))
-                        .border(1.dp, PlayGradientStart.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                        .background(activeTheme.accentColor.copy(alpha = 0.18f))
+                        .border(1.dp, activeTheme.accentColor.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = stringResource(R.string.label_grid_badge, state.gridSize),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = PlayGradientStart
+                        color = activeTheme.accentColor
                     )
                 }
             }
+
+            // Combined Themes + Coins button with full 48dp minimum touch target
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = ripple(bounded = false, radius = 28.dp, color = GoldAccent.copy(alpha = 0.35f)),
+                        onClick = onOpenThemes
+                    )
+                    .testTag("themes_button"),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50.dp))
+                        .background(GoldAccent.copy(alpha = 0.16f))
+                        .border(
+                            width = 1.dp,
+                            color = if (hasAffordableTheme) GoldAccent else GoldAccent.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(50.dp)
+                        )
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                        .testTag("coins_balance_pill"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MonetizationOn,
+                        contentDescription = stringResource(R.string.cd_coins),
+                        tint = GoldAccent,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = state.coins.toString(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = GoldAccent
+                    )
+                    Box {
+                        Icon(
+                            imageVector = Icons.Rounded.Palette,
+                            contentDescription = stringResource(R.string.cd_themes),
+                            tint = activeTheme.accentColor,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        if (hasAffordableTheme) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = 2.dp, y = (-2).dp)
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(GoldAccent)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Animated progress bar
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(50.dp))
+                .background(Color.Black.copy(alpha = 0.30f))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(fraction = animatedFraction)
+                    .clip(RoundedCornerShape(50.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(activeTheme.accentColor, PlayGradientEnd, GoldAccent)
+                        )
+                    )
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(
+                    R.string.label_lines_progress,
+                    state.levelLinesCleared.coerceAtMost(state.targetLines),
+                    state.targetLines
+                ),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                color = TextSecondary
+            )
 
             if (dropMovesRemaining != null) {
                 val urgent = dropMovesRemaining <= 2
@@ -450,50 +585,6 @@ private fun LevelProgressCard(
                     )
                 }
             } else {
-                Text(
-                    text = stringResource(R.string.label_best_level, state.highestLevel),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = GoldAccent
-                )
-            }
-        }
-
-        // Animated progress bar
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .clip(RoundedCornerShape(50.dp))
-                .background(Color.Black.copy(alpha = 0.30f))
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(fraction = animatedFraction)
-                    .clip(RoundedCornerShape(50.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(PlayGradientStart, PlayGradientEnd, GoldAccent)
-                        )
-                    )
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = stringResource(
-                    R.string.label_lines_progress,
-                    state.levelLinesCleared.coerceAtMost(state.targetLines),
-                    state.targetLines
-                ),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                color = TextSecondary
-            )
-            if (dropMovesRemaining != null) {
                 Text(
                     text = stringResource(R.string.label_best_level, state.highestLevel),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
@@ -600,24 +691,24 @@ private fun ScoreCard(
             .clip(RoundedCornerShape(14.dp))
             .background(GlassCardBg)
             .border(1.dp, GlassCardBorder, RoundedCornerShape(14.dp))
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             if (showTrophy) {
                 Icon(
                     imageVector = Icons.Rounded.EmojiEvents,
                     contentDescription = stringResource(R.string.cd_trophy),
                     tint = GoldAccent,
-                    modifier = Modifier.size(13.dp)
+                    modifier = Modifier.size(12.dp)
                 )
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
                 color = TextSecondary
             )
         }
@@ -625,7 +716,7 @@ private fun ScoreCard(
         Text(
             text = value.toString(),
             style = MaterialTheme.typography.headlineSmall.copy(
-                fontSize = 21.sp,
+                fontSize = 19.sp,
                 fontWeight = FontWeight.Black
             ),
             color = valueColor,
@@ -640,7 +731,8 @@ private fun GlassIconButton(
     contentDescription: String,
     tint: Color,
     onClick: () -> Unit,
-    testTag: String
+    testTag: String,
+    showBadgeDot: Boolean = false
 ) {
     IconButton(
         onClick = onClick,
@@ -648,18 +740,28 @@ private fun GlassIconButton(
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .size(38.dp)
+                .clip(RoundedCornerShape(11.dp))
                 .background(GlassButtonBg)
-                .border(1.dp, GlassButtonBorder, RoundedCornerShape(12.dp)),
+                .border(1.dp, GlassButtonBorder, RoundedCornerShape(11.dp)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = tint,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(19.dp)
             )
+            if (showBadgeDot) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp)
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(GoldAccent)
+                )
+            }
         }
     }
 }

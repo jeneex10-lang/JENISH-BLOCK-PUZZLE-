@@ -11,12 +11,19 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.game.BASE_GRID_SIZE
+import com.example.game.BlockThemeSpec
 import com.example.game.BoardCell
 import com.example.game.CLEAR_ANIMATION_MS
 import com.example.game.CellPos
@@ -53,8 +61,6 @@ import com.example.game.ClearingCell
 import com.example.game.FloatingPopup
 import com.example.game.POPUP_DURATION_MS
 import com.example.game.PlacementPreview
-import com.example.ui.theme.BlockPalette
-import com.example.ui.theme.BoardFrame
 import com.example.ui.theme.BoardFrameBorder
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.OutfitFontFamily
@@ -84,6 +90,7 @@ fun gapDpForGridSize(gridSize: Int): Float = when {
 fun BoardView(
     gridSize: Int,
     grid: List<List<BoardCell?>>,
+    theme: BlockThemeSpec,
     preview: PlacementPreview?,
     clearingCells: List<ClearingCell>,
     droppedHazardCells: List<CellPos>,
@@ -150,20 +157,20 @@ fun BoardView(
             .shadow(
                 elevation = 20.dp,
                 shape = RoundedCornerShape(20.dp),
-                ambientColor = Color.Black.copy(alpha = 0.7f),
-                spotColor = Color.Black.copy(alpha = 0.7f)
+                ambientColor = if (theme.isNeonStyle) theme.accentColor.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.7f),
+                spotColor = if (theme.isNeonStyle) theme.accentColor.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.7f)
             )
             .clip(RoundedCornerShape(20.dp))
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(Color(0xFF283252), BoardFrame)
+                    colors = listOf(theme.boardFrameTop, theme.boardFrameBottom)
                 )
             )
             .border(
-                width = 1.dp,
+                width = if (theme.isNeonStyle || theme.isMetallicStyle) 1.5.dp else 1.dp,
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.16f),
+                        if (theme.isNeonStyle || theme.isMetallicStyle) theme.accentColor.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.16f),
                         BoardFrameBorder
                     )
                 ),
@@ -211,12 +218,14 @@ fun BoardView(
                             drawGlossyBlock(
                                 topLeft = topLeft,
                                 sizePx = cellSize,
-                                baseColor = BlockPalette.getOrElse(cell.colorIndex) { BlockPalette.first() },
+                                baseColor = theme.palette[cell.colorIndex % theme.palette.size],
                                 cornerRadiusPx = cornerRadiusPx,
                                 highlightBoost = if (willClear) pulseAmount else 0f,
                                 glowStroke = willClear,
                                 isArmored = cell.isArmored,
-                                hazardFlash = isFreshHazard
+                                hazardFlash = isFreshHazard,
+                                isNeonStyle = theme.isNeonStyle,
+                                isMetallicStyle = theme.isMetallicStyle
                             )
                         }
 
@@ -224,18 +233,22 @@ fun BoardView(
                             drawEmptyCell(
                                 topLeft = topLeft,
                                 sizePx = cellSize,
-                                cornerRadiusPx = cornerRadiusPx
+                                cornerRadiusPx = cornerRadiusPx,
+                                emptyTop = theme.cellEmptyTop,
+                                emptyBottom = theme.cellEmptyBottom
                             )
                             val inset = cellSize * 0.04f
                             val previewSize = cellSize - inset * 2f
                             drawGlossyBlock(
                                 topLeft = Offset(topLeft.x + inset, topLeft.y + inset),
                                 sizePx = previewSize,
-                                baseColor = BlockPalette.getOrElse(preview.piece.colorIndex) { BlockPalette.first() },
+                                baseColor = theme.palette[preview.piece.colorIndex % theme.palette.size],
                                 cornerRadiusPx = cornerRadiusPx * 0.9f,
                                 alpha = if (willClear) 0.85f else 0.50f,
                                 highlightBoost = if (willClear) pulseAmount * 0.7f else 0f,
-                                glowStroke = willClear
+                                glowStroke = willClear,
+                                isNeonStyle = theme.isNeonStyle,
+                                isMetallicStyle = theme.isMetallicStyle
                             )
                         }
 
@@ -243,14 +256,15 @@ fun BoardView(
                             drawEmptyCell(
                                 topLeft = topLeft,
                                 sizePx = cellSize,
-                                cornerRadiusPx = cornerRadiusPx
+                                cornerRadiusPx = cornerRadiusPx,
+                                emptyTop = theme.cellEmptyTop,
+                                emptyBottom = theme.cellEmptyBottom
                             )
                         }
                     }
                 }
             }
 
-            // Render pop-clear shrink + armor crack shatter bursts
             if (clearingCells.isNotEmpty() && activeClearProgress < 1f) {
                 val p = activeClearProgress
                 val scale = if (p < 0.25f) {
@@ -261,7 +275,7 @@ fun BoardView(
                 val burstAlpha = (1f - p).coerceIn(0f, 1f)
 
                 clearingCells.forEach { cell ->
-                    val baseColor = if (cell.crackedOnly) Color(0xFFE2E8F0) else BlockPalette.getOrElse(cell.colorIndex) { GoldAccent }
+                    val baseColor = if (cell.crackedOnly) Color(0xFFE2E8F0) else theme.palette[cell.colorIndex % theme.palette.size]
                     val centerX = cell.col * step + cellSize / 2f
                     val centerY = cell.row * step + cellSize / 2f
 
@@ -275,12 +289,13 @@ fun BoardView(
                                 cornerRadiusPx = cornerRadiusPx * scale,
                                 alpha = burstAlpha,
                                 highlightBoost = 0.55f,
-                                glowStroke = true
+                                glowStroke = true,
+                                isNeonStyle = theme.isNeonStyle,
+                                isMetallicStyle = theme.isMetallicStyle
                             )
                         }
                     }
 
-                    // Crisp radial sparkle/armor-shard burst
                     val spread = cellSize * 0.65f * p
                     val dotRadius = (cellSize * 0.085f * (1f - p)).coerceAtLeast(0.5f)
                     val seedAngle = ((cell.row * 3 + cell.col * 7) % 6) * 0.52f
@@ -298,11 +313,11 @@ fun BoardView(
             }
         }
 
-        // Floating Combo Popups
         popups.forEachIndexed { idx, popup ->
             FloatingComboText(
                 popup = popup,
-                stackOffsetDp = (idx % 3) * 28,
+                stackOffsetDp = (idx % 3) * 32,
+                accentColor = theme.accentColor,
                 modifier = Modifier.align(Alignment.Center)
             )
         }
@@ -313,6 +328,7 @@ fun BoardView(
 private fun FloatingComboText(
     popup: FloatingPopup,
     stackOffsetDp: Int,
+    accentColor: Color,
     modifier: Modifier = Modifier
 ) {
     val progress = remember(popup.id) { Animatable(0f) }
@@ -346,22 +362,53 @@ private fun FloatingComboText(
         stringResource(R.string.label_bonus, popup.bonusPoints)
     }
 
-    Text(
-        text = text,
-        style = TextStyle(
-            fontFamily = OutfitFontFamily,
-            fontWeight = FontWeight.Black,
-            fontSize = if (popup.linesCleared > 1) 28.sp else 26.sp,
-            color = if (popup.linesCleared >= 3) Color(0xFF06D6A0) else GoldAccent,
-            shadow = Shadow(
-                color = Color.Black.copy(alpha = 0.85f),
-                offset = Offset(0f, 6f),
-                blurRadius = 16f
-            )
-        ),
+    Column(
         modifier = modifier
             .offset { IntOffset(0, yOffsetPx) }
             .scale(scale)
-            .alpha(alpha)
-    )
+            .alpha(alpha),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = text,
+            style = TextStyle(
+                fontFamily = OutfitFontFamily,
+                fontWeight = FontWeight.Black,
+                fontSize = if (popup.linesCleared > 1) 28.sp else 26.sp,
+                color = if (popup.linesCleared >= 3) accentColor else GoldAccent,
+                shadow = Shadow(
+                    color = Color.Black.copy(alpha = 0.85f),
+                    offset = Offset(0f, 6f),
+                    blurRadius = 16f
+                )
+            )
+        )
+        if (popup.coinsEarned > 0) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MonetizationOn,
+                    contentDescription = null,
+                    tint = GoldAccent,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "+${popup.coinsEarned}",
+                    style = TextStyle(
+                        fontFamily = OutfitFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 14.sp,
+                        color = GoldAccent,
+                        shadow = Shadow(
+                            color = Color.Black.copy(alpha = 0.85f),
+                            offset = Offset(0f, 3f),
+                            blurRadius = 8f
+                        )
+                    )
+                )
+            }
+        }
+    }
 }

@@ -85,6 +85,7 @@ data class FloatingPopup(
     val id: Long,
     val linesCleared: Int,
     val bonusPoints: Int,
+    val coinsEarned: Int = 0,
     val isNewBest: Boolean = false
 )
 
@@ -95,6 +96,8 @@ data class LevelUpBanner(
     val nextGridSize: Int,
     val gridExpanded: Boolean,
     val bonusPoints: Int,
+    val coinsEarned: Int = 0,
+    val unlockedThemeNames: List<String> = emptyList(),
     val unlockedNewShapes: Boolean,
     val introducedArmor: Boolean,
     val introducedDrops: Boolean,
@@ -144,6 +147,11 @@ data class GameUiState(
     val hasPlacedAnyPiece: Boolean = false,
     val soundEnabled: Boolean = true,
     val hapticsEnabled: Boolean = true,
+    val coins: Int = 0,
+    val unlockedThemeIds: Set<String> = setOf(BlockThemes.DEFAULT_THEME_ID),
+    val selectedThemeId: String = BlockThemes.DEFAULT_THEME_ID,
+    val showThemeShop: Boolean = false,
+    val themeUnlockFlashId: String? = null,
     val isGameOver: Boolean = false,
     val showGameOverModal: Boolean = false,
     val showRestartConfirm: Boolean = false,
@@ -154,7 +162,9 @@ data class GameUiState(
     val popups: List<FloatingPopup> = emptyList(),
     val clearBatchId: Long = 0L,
     val scoreBumpToken: Int = 0
-)
+) {
+    val activeTheme: BlockThemeSpec get() = BlockThemes.byId(selectedThemeId)
+}
 
 fun emptyGrid(size: Int = BASE_GRID_SIZE): List<List<BoardCell?>> =
     List(size) { List(size) { null } }
